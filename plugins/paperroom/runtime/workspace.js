@@ -1,3 +1,202 @@
+/* Vector PDF renderer backed by bundled offline PDF.js.
+   Renders visible pages at CSS width × devicePixelRatio (including zoom) onto
+   <canvas>, caches parsed PDF documents by URL, and falls back to pre-rendered
+   PNGs if PDF.js is unavailable or a PDF cannot be parsed. */
+(() => {
+  "use strict";
+  const docCache = new Map();
+  const canvasState = new WeakMap();
+  const readyMap = new WeakMap();
+  const observers = new WeakMap();
+  let workerReady = false;
+  let refreshTimer = 0;
+
+  function fallbackPage(canvas) {
+    canvas.hidden = true;
+    const img = canvas.parentElement?.querySelector?.("img[data-fallback-src]");
+    if (img) {
+      if (!img.getAttribute("src")) img.setAttribute("src", img.dataset.fallbackSrc);
+      img.hidden = false;
+    }
+  }
+
+  function fallbackContainer(container) {
+    container.dataset.pdfFallback = "1";
+    for (const canvas of container.querySelectorAll("canvas.pdf-canvas")) fallbackPage(canvas);
+  }
+
+  function getDoc(url) {
+    const lib = globalThis.window?.pdfjsLib;
+    if (!lib) return Promise.reject(new Error("pdfjs_unavailable"));
+    if (!workerReady && lib.GlobalWorkerOptions) {
+      lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.js";
+      workerReady = true;
+    }
+    let promise = docCache.get(url);
+    if (!promise) {
+      promise = lib.getDocument({ url, isEvalSupported: false }).promise.catch(err => {
+        docCache.delete(url);
+        throw err;
+      });
+      docCache.set(url, promise);
+    }
+    return promise;
+  }
+
+  function isNearViewport(canvas, container) {
+    if (!canvas.isConnected || canvas.hidden || canvas.offsetParent === null) return false;
+    const r = canvas.getBoundingClientRect();
+    if (r.width < 10) return false;
+    const margin = 800;
+    if (container && container.classList?.contains("reader-pages")) {
+      const cr = container.getBoundingClientRect();
+      return r.bottom >= cr.top - margin && r.top <= cr.bottom + margin;
+    }
+    const vh = globalThis.window?.innerHeight || 900;
+    return r.bottom >= -margin && r.top <= vh + margin;
+  }
+
+  async function renderCanvas(canvas, doc) {
+    if (!canvas.isConnected || canvas.hidden || canvas.offsetParent === null) return;
+    const cssWidth = canvas.getBoundingClientRect().width || canvas.clientWidth;
+    if (cssWidth < 20) return;
+    const dpr = Math.min(globalThis.window?.devicePixelRatio || 1, 3);
+    const targetPx = Math.min(Math.round(cssWidth * dpr), 4096);
+    const prev = canvasState.get(canvas);
+    if (prev && prev.renderedPx && !prev.task && Math.abs(prev.renderedPx - targetPx) / prev.renderedPx < 0.08) return;
+    if (prev?.task) {
+      try { prev.task.cancel(); } catch {}
+    }
+    const token = (prev?.token || 0) + 1;
+    const state = { token, renderedPx: prev?.renderedPx || 0, task: null };
+    canvasState.set(canvas, state);
+    try {
+      const pageNum = Number(canvas.dataset.pdfPage);
+      if (!pageNum || pageNum > doc.numPages) { fallbackPage(canvas); return; }
+      const page = await doc.getPage(pageNum);
+      if (canvasState.get(canvas)?.token !== token || !canvas.isConnected || canvas.hidden) return;
+      const base = page.getViewport({ scale: 1 });
+      if (base.width > 0 && base.height > 0) {
+        canvas.style.aspectRatio = base.width + " / " + base.height;
+      }
+      const scale = Math.min(targetPx / base.width, 4096 / base.height);
+      const viewport = page.getViewport({ scale });
+      const off = document.createElement("canvas");
+      off.width = Math.max(1, Math.floor(viewport.width));
+      off.height = Math.max(1, Math.floor(viewport.height));
+      const offCtx = off.getContext("2d", { alpha: false });
+      offCtx.fillStyle = "#ffffff";
+      offCtx.fillRect(0, 0, off.width, off.height);
+      const task = page.render({ canvasContext: offCtx, viewport });
+      state.task = task;
+      await task.promise;
+      if (canvasState.get(canvas)?.token !== token || !canvas.isConnected || canvas.hidden) return;
+      canvas.width = off.width;
+      canvas.height = off.height;
+      const ctx = canvas.getContext("2d", { alpha: false });
+      ctx.drawImage(off, 0, 0);
+      state.task = null;
+      state.renderedPx = off.width;
+      canvas.dataset.pdfRendered = String(off.width);
+    } catch (err) {
+      if (err?.name === "RenderingCancelledException") return;
+      if (canvasState.get(canvas)?.token === token) {
+        state.task = null;
+        if (!state.renderedPx) fallbackPage(canvas);
+      }
+    }
+  }
+
+  function renderVisible(container) {
+    const doc = container._pdfDoc;
+    if (!doc || container.dataset.pdfFallback === "1") return;
+    for (const canvas of container.querySelectorAll("canvas.pdf-canvas")) {
+      if (isNearViewport(canvas, container)) renderCanvas(canvas, doc);
+    }
+  }
+
+  function mountContainer(container) {
+    const url = container.dataset.pdfUrl;
+    if (!url) return;
+    if (container._pdfMountedUrl === url) {
+      renderVisible(container);
+      return;
+    }
+    container._pdfMountedUrl = url;
+    const oldObs = observers.get(container);
+    if (oldObs) { oldObs.disconnect(); observers.delete(container); }
+    const readyPromise = getDoc(url).then(async doc => {
+      if (!container.isConnected || container._pdfMountedUrl !== url) return;
+      container._pdfDoc = doc;
+      try {
+        const first = await doc.getPage(1);
+        const vp = first.getViewport({ scale: 1 });
+        if (vp.width > 0 && vp.height > 0) {
+          const ratio = vp.width + " / " + vp.height;
+          for (const canvas of container.querySelectorAll("canvas.pdf-canvas")) {
+            canvas.style.aspectRatio = ratio;
+          }
+        }
+      } catch {}
+      if (typeof IntersectionObserver !== "undefined") {
+        const root = container.classList?.contains("reader-pages") ? container : null;
+        const obs = new IntersectionObserver(entries => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) renderCanvas(entry.target, doc);
+          }
+        }, { root, rootMargin: "800px 0px", threshold: 0 });
+        for (const canvas of container.querySelectorAll("canvas.pdf-canvas")) obs.observe(canvas);
+        observers.set(container, obs);
+      } else {
+        for (const canvas of container.querySelectorAll("canvas.pdf-canvas")) renderCanvas(canvas, doc);
+      }
+      renderVisible(container);
+    }).catch(() => {
+      if (container.isConnected && container._pdfMountedUrl === url) fallbackContainer(container);
+    });
+    readyMap.set(container, readyPromise);
+  }
+
+  function containersIn(root) {
+    if (!root || !root.querySelectorAll) return [];
+    const list = [...root.querySelectorAll("[data-pdf-url]")];
+    if (root.matches?.("[data-pdf-url]")) list.unshift(root);
+    return list;
+  }
+
+  function mount(root) {
+    for (const c of containersIn(root || document)) mountContainer(c);
+  }
+
+  function refresh(root, immediate = false) {
+    const run = () => {
+      for (const c of containersIn(root || document)) {
+        if (c._pdfDoc) renderVisible(c);
+        else mountContainer(c);
+      }
+    };
+    if (immediate) { run(); return; }
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(run, 100);
+  }
+
+  async function ready(pages) {
+    const set = new Set();
+    for (const p of pages || []) {
+      const c = p.closest?.("[data-pdf-url]");
+      if (c && readyMap.has(c)) set.add(readyMap.get(c));
+    }
+    if (!set.size) return;
+    await Promise.race([Promise.all([...set]), new Promise(r => setTimeout(r, 2000))]);
+  }
+
+  if (globalThis.window) {
+    globalThis.window.PaperroomPdf = { mount, refresh, ready };
+    globalThis.window.addEventListener?.("resize", () => refresh(document));
+    if (globalThis.document?.querySelector?.("[data-pdf-url]")) mount(globalThis.document);
+  }
+})();
+
 /* Read-only reference pages are kept outside the editing form so flipping
    versions or importing an old draft preserves typed outlines and review notes.
    Desktop shows before and after side by side; narrow screens stack the two
@@ -51,14 +250,19 @@
     const pdf = doc.pdf_url
       ? '<a href="'+esc(doc.pdf_url)+'" target="_blank" rel="noopener">打开 PDF</a>'
       : '<small>旧版仅存页图</small>';
-    const pages = Array.from({length:doc.pages}, (_, i) => '<figure><figcaption>'+esc(caption)+' · 第 '+(i+1)+' / '+
-      doc.pages+' 页</figcaption><img src="'+esc(pinnedVersionUrl(doc.page_url+String(i+1)))+'" alt="'+esc(caption)+' · 第 '+(i+1)+
-      ' 页"></figure>').join("");
+    const pages = Array.from({length:doc.pages}, (_, i) => {
+      const alt = caption + " · 第 " + (i+1) + " 页";
+      const imgSrc = pinnedVersionUrl(doc.page_url+String(i+1));
+      const body = doc.pdf_url
+        ? '<canvas class="pdf-canvas" data-pdf-page="'+(i+1)+'" role="img" aria-label="'+esc(alt)+'"></canvas><img data-fallback-src="'+esc(imgSrc)+'" alt="'+esc(alt)+'" hidden>'
+        : '<img src="'+esc(imgSrc)+'" alt="'+esc(alt)+'">';
+      return '<figure><figcaption>'+esc(caption)+' · 第 '+(i+1)+' / '+doc.pages+' 页</figcaption>'+body+'</figure>';
+    }).join("");
     return '<section class="reader-pane" data-pane="'+side+'" data-version="'+version+'" data-doc="'+esc(doc.id)+'"><header class="reader-pane-head">'+
       '<span class="version-tag '+version+'">'+esc(caption)+'</span>'+picker+
       (latest(doc)?'<span class="latest-badge">最新</span>':'')+
       '<span class="reader-tail"><span class="page-count" aria-hidden="true">共 '+doc.pages+' 页</span>'+pdf+'</span>'+
-      '</header><div class="reader-pages" role="region" aria-label="'+esc(caption)+'" tabindex="0">'+pages+'</div></section>';
+      '</header><div class="reader-pages"'+(doc.pdf_url?' data-pdf-url="'+esc(doc.pdf_url)+'"':'')+' role="region" aria-label="'+esc(caption)+'" tabindex="0">'+pages+'</div></section>';
   }
 
   /* Spots are kept per document so returning to a version lands where it was left. */
@@ -149,9 +353,13 @@
         ? '<p class="empty">本节还没有排版稿。改写已有章节时，AI 会先保存原稿排版，发布的新版也会出现在这里。</p>'
         : comparing ? pane(byId(before),"before")+pane(byId(after),"after") : pane(byId(single),"only");
       paint();
+      window.PaperroomPdf?.mount(panels);
       await Promise.all(sides().map(side => jumps.has(paneDoc(side))
         ? jumpTo(scroller(side), jumps.get(paneDoc(side))) : place(scroller(side), spots.get(paneDoc(side)))));
-    } else paint();
+    } else {
+      paint();
+      window.PaperroomPdf?.refresh(panels);
+    }
     updateCounts();
   }
 
@@ -181,6 +389,7 @@
     if (now) spots.set(paneDoc(showing), now);
     showing = side;
     paint();
+    window.PaperroomPdf?.refresh(panels, true);
     const target = scroller(side);
     // Visiting the other version without scrolling returns exactly where it was;
     // after reading on, the other version follows to the matching spot.
@@ -477,6 +686,7 @@
     zoom = next;
     paint();
     await Promise.all(sides().map(side => place(scroller(side), spots.get(paneDoc(side)))));
+    window.PaperroomPdf?.refresh(panels);
     updateCounts();
   }
   reader.addEventListener("click", e => {

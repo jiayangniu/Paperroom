@@ -287,7 +287,7 @@ def handler_for(database, token, project, room_version=None):
                 if path.is_file():
                     return self.send_bytes(200, "text/html; charset=utf-8", path.read_bytes())
                 return self.reply({"error": "文件不存在。"}, 404)
-            if url.path in ("/workspace.css", "/workspace.js", "/katex.min.js"):
+            if url.path in ("/workspace.css", "/workspace.js", "/katex.min.js", "/pdf.min.js", "/pdf.worker.min.js"):
                 path = pr.HERE / url.path.lstrip("/")
                 if path.is_file():
                     mime = "text/css" if path.suffix == ".css" else "text/javascript"

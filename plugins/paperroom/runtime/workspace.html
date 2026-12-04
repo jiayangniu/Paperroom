@@ -125,8 +125,8 @@ textarea::placeholder,input::placeholder{color:#777b70;opacity:1;font-weight:400
 .page-bar{padding:0 2px 10px;gap:8px}
 .page-bar select{width:auto;max-width:100%;font-size:13px;padding:6px}
 .page-frame{background:white;position:relative;border:1px solid #d0d1c5;margin:0;isolation:isolate}
-.page-frame img{display:block;width:100%;height:auto}
-.page-frame[data-can-mark=true] img{cursor:crosshair}
+.page-frame img,.page-frame canvas.pdf-canvas{display:block;width:100%;height:auto}
+.page-frame[data-can-mark=true] img,.page-frame[data-can-mark=true] canvas.pdf-canvas{cursor:crosshair}
 .page-frame+.page-frame{margin-top:16px}
 .page-label{font-size:12px;color:var(--muted);margin:3px 0 6px}
 .mark{position:absolute;z-index:1;transform:translate(-50%,-100%);display:grid;place-items:center;border:none;border-radius:50% 50% 50% 0;background:var(--leaf);border:2px solid white;color:white;box-shadow:0 2px 4px #20241844;min-width:24px;height:24px;font:600 12px var(--sans)}
@@ -185,6 +185,7 @@ details.sheet-tools{display:block;margin-top:12px;padding:12px 15px;background:v
 </style>
 <link rel="stylesheet" href="/workspace.css">
 <script src="/katex.min.js"></script>
+<script defer src="/pdf.min.js"></script>
 <script defer src="/workspace.js"></script>
 </head>
 <body>
@@ -753,7 +754,9 @@ function readSpot(pages,line){
   return {page:index,f:box.height?Math.min(1,Math.max(0,(line-box.top)/box.height)):0};
 }
 async function pagesReady(pages,upTo){
-  const images=[...pages].slice(0,upTo+1).map(p=>p.querySelector("img")).filter(img=>img&&!img.complete);
+  const list=[...pages].slice(0,upTo+1);
+  if(window.PaperroomPdf)await window.PaperroomPdf.ready(list);
+  const images=list.map(p=>p.querySelector("img")).filter(img=>img&&!img.hidden&&!img.complete);
   if(!images.length)return;
   await Promise.race([Promise.all(images.map(img=>img.decode().catch(()=>{}))),new Promise(r=>setTimeout(r,1500))]);
 }
@@ -787,6 +790,7 @@ async function flipManuscript(side){
   document.querySelectorAll(".page-set").forEach(set=>{set.hidden=set.dataset.set!==side});
   document.querySelectorAll('[data-op="flip-manuscript"]').forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.side===side)));
   el("baseline-note")&&(el("baseline-note").hidden=side!=="before");
+  window.PaperroomPdf?.refresh(el("content"));
   // The sticky bar changes height with the read-only note; measure the line again.
   await placeSpot(manuscriptPages(side),stayed&&memo[side]?memo[side]:now,manuscriptLine(),dy=>window.scrollBy({top:dy,behavior:"instant"}));
   memo.arrived={side,spot:readSpot(manuscriptPages(side),manuscriptLine())};
@@ -1258,20 +1262,34 @@ function reviewView(){
     (rev.has_pdf?'<a href="'+esc(pinnedVersionUrl("/api/versions/"+rev.revision+"/pdf"))+'" target="_blank" rel="noopener">打开 PDF</a>':'');
   const base=previousVersion(rev);
   if(!base)manuscriptSide="after";
+  const revPdf=rev.has_pdf?pinnedVersionUrl("/api/versions/"+rev.revision+"/pdf"):"";
   let pages="";
   for(let i=1;i<=rev.pages;i++){
-    pages+='<p class="page-label">'+esc("V"+(rev.display_number??rev.number))+' · 第 '+i+' / '+Number(rev.pages)+' 页</p><div class="page-frame" id="page-'+i+'" data-can-mark="'+editable+'"><img data-page="'+i+'" src="'+esc(pinnedVersionUrl("/api/versions/"+rev.revision+"/pages/"+i))+'" alt="'+esc("V"+(rev.display_number??rev.number))+' · 第 '+i+' 页">'+pins(i,editable)+'</div>';
+    const alt="V"+(rev.display_number??rev.number)+" · 第 "+i+" 页";
+    const imgSrc=pinnedVersionUrl("/api/versions/"+rev.revision+"/pages/"+i);
+    const body=revPdf
+      ? '<canvas class="pdf-canvas" data-page="'+i+'" data-pdf-page="'+i+'" role="img" aria-label="'+esc(alt)+'"></canvas><img data-page="'+i+'" data-fallback-src="'+esc(imgSrc)+'" alt="'+esc(alt)+'" hidden>'
+      : '<img data-page="'+i+'" src="'+esc(imgSrc)+'" alt="'+esc(alt)+'">';
+    pages+='<p class="page-label">'+esc("V"+(rev.display_number??rev.number))+' · 第 '+i+' / '+Number(rev.pages)+' 页</p><div class="page-frame" id="page-'+i+'" data-can-mark="'+editable+'">'+body+pins(i,editable)+'</div>';
   }
   let flip="";
   if(base){
+    const basePdf=base.has_pdf?pinnedVersionUrl("/api/versions/"+base.revision+"/pdf"):"";
     let before="";
-    for(let i=1;i<=base.pages;i++)before+='<p class="page-label">'+esc("V"+(base.display_number??base.number))+' · 第 '+i+' / '+Number(base.pages)+' 页</p><div class="page-frame baseline"><img src="'+esc(pinnedVersionUrl("/api/versions/"+base.revision+"/pages/"+i))+'" alt="'+esc("V"+(base.display_number??base.number))+' · 第 '+i+' 页"></div>';
+    for(let i=1;i<=base.pages;i++){
+      const alt="V"+(base.display_number??base.number)+" · 第 "+i+" 页";
+      const imgSrc=pinnedVersionUrl("/api/versions/"+base.revision+"/pages/"+i);
+      const body=basePdf
+        ? '<canvas class="pdf-canvas" data-pdf-page="'+i+'" role="img" aria-label="'+esc(alt)+'"></canvas><img data-fallback-src="'+esc(imgSrc)+'" alt="'+esc(alt)+'" hidden>'
+        : '<img src="'+esc(imgSrc)+'" alt="'+esc(alt)+'">';
+      before+='<p class="page-label">'+esc("V"+(base.display_number??base.number))+' · 第 '+i+' / '+Number(base.pages)+' 页</p><div class="page-frame baseline">'+body+'</div>';
+    }
     const showing=manuscriptSide==="before";
-    pages='<div class="page-set" data-set="before"'+(showing?'':' hidden')+'>'+before+'</div><div class="page-set" data-set="after"'+(showing?' hidden':'')+'>'+pages+'</div>';
+    pages='<div class="page-set" data-set="before"'+(basePdf?' data-pdf-url="'+esc(basePdf)+'"':'')+(showing?'':' hidden')+'>'+before+'</div><div class="page-set" data-set="after"'+(revPdf?' data-pdf-url="'+esc(revPdf)+'"':'')+(showing?' hidden':'')+'>'+pages+'</div>';
     const choice=(side,tag,name)=>'<button type="button" data-op="flip-manuscript" data-side="'+side+'" aria-pressed="'+((manuscriptSide===side))+'"><b>'+tag+'</b><span translate="no">'+esc(name)+'</span></button>';
     flip='<div class="version-flip" role="group" aria-label="切换上一版与这一版的排版">'+choice("before","上一版",docName(base))+choice("after","这一版",docName(rev))+'</div>'+
       '<p class="baseline-note" id="baseline-note"'+(showing?'':' hidden')+'>正在看上一版，只读。旁栏里写到一半的意见仍在，切回这一版即可继续标记。</p>';
-  }else pages='<div class="page-set" data-set="after">'+pages+'</div>';
+  }else pages='<div class="page-set" data-set="after"'+(revPdf?' data-pdf-url="'+esc(revPdf)+'"':'')+'>'+pages+'</div>';
   return head+noTex+'<div class="review-layout"><div><section class="manuscript'+(base?' has-baseline':'')+'"><div class="page-bar"><h3 translate="no">'+esc(docName(rev))+'</h3><div class="row">'+selector+'</div>'+flip+'</div>'+
     changedSummary(rev)+(rev.built==="author_pdf"?'<p class="form-hint">这一版是 AI 编译好的 PDF，页码按文字搜索定位，偶尔会偏一页。</p>':'')+(editable?'<p class="form-hint">点击页面可标记位置，也可以直接在批注中选择段落。</p>':'')+pages+'</section>'+responsesPanel(rev)+'</div><div class="review-side">'+notePanel(rev,editable)+'</div></div>';
 }
@@ -1297,6 +1315,7 @@ function render(){
   const folds=[...(previous?.querySelectorAll('.context-fold')||[])].map(f=>f.open);
   renderNav();document.body.classList.toggle("review-mode",route.view==="review");
   el("content").innerHTML=route.view==="assets"?assetsView():route.view==="review"?reviewView():planView();
+  if(route.view==="review")window.PaperroomPdf?.mount(el("content"));
   updateReferenceJumps();
   if(key&&el("reference-sheet")?.dataset.referenceKey===key){
     toggleReference(open);
@@ -1447,7 +1466,7 @@ function redrawNotes(){
   el("annotations").outerHTML=notePanel(currentRev(),true);
   document.querySelectorAll(".page-frame:not(.baseline)").forEach(frame=>{
     frame.querySelectorAll(".mark").forEach(mark=>mark.remove());
-    const page=Number(frame.querySelector("img").dataset.page);
+    const page=Number(frame.querySelector("[data-page]").dataset.page);
     frame.insertAdjacentHTML("beforeend",pins(page,frame.dataset.canMark==="true"));
   });
 }
@@ -1642,7 +1661,7 @@ document.addEventListener("change",async e=>{
 });
 document.addEventListener("click",async e=>{
   if(busy)return;
-  const t=e.target.closest("button[data-view],button[data-op],img[data-page]");
+  const t=e.target.closest("button[data-view],button[data-op],img[data-page],canvas[data-page]");
   if(!t)return;
   if(t.dataset.view){loadView({view:t.dataset.view,section:t.dataset.section||"",paragraph:t.dataset.paragraph||""});return}
   if(t.dataset.page&&t.parentElement.dataset.canMark==="true"){
