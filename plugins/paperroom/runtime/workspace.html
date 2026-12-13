@@ -12,19 +12,21 @@
   --surface:#fffefa; --paper:#faf9f4; --rail:#efefe5; --note:#f6efdd;
   --serif:"Iowan Old Style",Baskerville,"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;
   --sans:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --mast-h:64px;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--mast-h,64px) + 16px)}
 body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
 button,a,summary{touch-action:manipulation}
+button,a,input,select,textarea,summary,.heading-with-reader{scroll-margin-top:calc(var(--mast-h,64px) + 16px)}
 button{cursor:pointer}
 button:disabled{cursor:default;opacity:.5}
 a{color:var(--leaf);text-underline-offset:3px}
 :focus-visible{outline:2px solid #53754b;outline-offset:3px}
 [hidden]{display:none!important}
 button{border:0;background:none}
-.mast{height:64px;background:var(--surface);border-bottom:1px solid var(--rule);display:flex;align-items:center;justify-content:space-between;padding:0 32px}
+.mast{position:sticky;top:0;z-index:20;height:64px;background:var(--surface);border-bottom:1px solid var(--rule);box-shadow:0 2px 10px rgb(41 43 38 / 4%);display:flex;align-items:center;justify-content:space-between;padding:0 32px}
 .mast-left,.mast-right,.row,.nav-caption,.key-actions,.sheet-tools,.anchors,.comment-top,.row-tools{display:flex;align-items:center;gap:10px}
 .mast-left{gap:13px;min-width:0}
 .wordmark{font:600 29px/1 var(--serif);letter-spacing:-1.45px}
@@ -34,8 +36,9 @@ button{border:0;background:none}
 .mast-tag{font-size:13px;color:var(--muted);border-left:1px solid var(--rule);padding-left:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mast-right{color:var(--muted);font-size:13px}
 .mast-right:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--leaf)}
-.shell{display:grid;grid-template-columns:clamp(202px,19vw,262px) minmax(0,1fr);min-height:calc(100vh - 64px)}
+.shell{display:grid;grid-template-columns:clamp(202px,19vw,262px) minmax(0,1fr);min-height:calc(100vh - var(--mast-h,64px))}
 .rail{background:var(--rail);border-right:1px solid var(--rule);padding:29px 15px 40px;overflow-wrap:anywhere}
+@media(min-width:851px){.rail{position:sticky;top:var(--mast-h,64px);z-index:15;height:calc(100vh - var(--mast-h,64px));height:calc(100dvh - var(--mast-h,64px));overflow-y:auto;overscroll-behavior-y:contain;align-self:start;scrollbar-gutter:stable}}
 .nav-caption{font-size:12px;letter-spacing:.08em;font-weight:650;color:var(--muted);padding:0 12px 10px}
 .nav-block+.nav-block{border-top:1px solid var(--rule);margin-top:22px;padding-top:17px}
 .navitem,.jump{width:100%;text-align:left;padding:7px 10px;display:flex;align-items:flex-start;gap:9px;border-radius:5px}
@@ -105,7 +108,7 @@ textarea::placeholder,input::placeholder{color:#777b70;opacity:1;font-weight:400
 .add{width:100%;border:1px dashed #adb6a4;color:var(--leaf);background:#f7f8f1}
 .add:hover{background:#eef0e5}
 .form-footer{margin-top:20px;border-top:1px solid var(--rule);padding-top:17px}
-.notice{background:#e7edde;color:#29422e;border:1px solid #cbd9c4;border-radius:5px;padding:11px 15px;margin-bottom:17px;line-height:1.6}
+.notice{background:#e7edde;color:#29422e;border:1px solid #cbd9c4;border-radius:5px;padding:11px 15px;margin-bottom:17px;line-height:1.6;scroll-margin-top:calc(var(--mast-h,64px) + 16px)}
 .notice.error{background:#f6eae2;border-color:#e3cbbc;color:#713c2b}
 .notice:empty{display:none}
 .adopt-card{background:var(--note);border-left:3px solid #aa8643;padding:13px 16px;margin:0 0 18px}
@@ -156,8 +159,8 @@ details.sheet-tools{display:block;margin-top:12px;padding:12px 15px;background:v
 .skip{position:absolute;left:-9000px}.skip:focus{position:fixed;left:10px;top:8px;z-index:5;background:white;padding:5px}
 @media(min-width:1300px){.review-mode .main{padding-inline:38px}.review-mode .shell{grid-template-columns:212px minmax(0,1fr)}}
 @media(max-width:1070px){.main{padding-inline:22px}.shell{grid-template-columns:195px minmax(0,1fr)}.workspace{grid-template-columns:minmax(0,1.7fr) minmax(185px,1fr);gap:13px}.review-layout{grid-template-columns:minmax(0,1.6fr) minmax(225px,1fr);gap:12px}.rail{padding-inline:9px}}
-@media(max-width:850px){.shell{display:block}.rail{display:none;border-right:0;border-bottom:1px solid var(--rule);padding:16px 19px}.rail.open{display:block}.mobile-nav{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rule);color:var(--leaf);border-radius:4px;padding:5px 8px;font-size:13px}.mast{padding:0 20px}.mast-right{display:none}.main{padding:23px 20px 56px}.workspace{grid-template-columns:minmax(0,2fr) minmax(196px,1fr)}}
-@media(max-width:640px){.workspace,.review-layout{display:flex;flex-direction:column;gap:15px}.workspace>* , .review-layout>*{width:100%}.workspace .right-stack{order:-1}.right-stack .ref-card{padding:12px 15px}.ref-card .ref-section{padding-top:7px;margin-top:7px}.sheet{padding:16px}.heading{margin-bottom:18px}.review-side{display:flex;flex-direction:column}.review-side .annotate{order:0}.manuscript{padding:9px}.main{padding-inline:14px}.mast{height:56px;padding-inline:15px}.mast-tag{display:none}.form-footer .primary{width:100%}.heading h1{font-size:33px}.row-top{gap:4px}.crumb{margin-bottom:8px}}
+@media(max-width:850px){.shell{display:block}.rail{display:none;border-right:0;border-bottom:1px solid var(--rule);padding:16px 19px}.rail.open{display:block;position:sticky;top:var(--mast-h,56px);z-index:18;max-height:calc(100vh - var(--mast-h,56px));max-height:calc(100dvh - var(--mast-h,56px));overflow-y:auto;overscroll-behavior-y:contain;box-shadow:0 10px 24px rgb(41 43 38 / 12%)}.mobile-nav{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--rule);color:var(--leaf);border-radius:4px;padding:5px 8px;font-size:13px}.mast{padding:0 20px}.mast-right{display:none}.main{padding:23px 20px 56px}.workspace{grid-template-columns:minmax(0,2fr) minmax(196px,1fr)}}
+@media(max-width:640px){:root{--mast-h:56px}.workspace,.review-layout{display:flex;flex-direction:column;gap:15px}.workspace>* , .review-layout>*{width:100%}.workspace .right-stack{order:-1}.right-stack .ref-card{padding:12px 15px}.ref-card .ref-section{padding-top:7px;margin-top:7px}.sheet{padding:16px}.heading{margin-bottom:18px}.review-side{display:flex;flex-direction:column}.review-side .annotate{order:0}.manuscript{padding:9px}.main{padding-inline:14px}.mast{height:56px;padding-inline:15px}.mast-tag{display:none}.form-footer .primary{width:100%}.heading h1{font-size:33px}.row-top{gap:4px}.crumb{margin-bottom:8px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 
 .reference-toggle{display:none}
@@ -165,8 +168,9 @@ details.sheet-tools{display:block;margin-top:12px;padding:12px 15px;background:v
 .reference-body>.ref-card+.ref-card{margin-top:15px}
 .comment.pair-active{background:#e9efdf;box-shadow:inset 3px 0 #617953;padding-left:9px}
 .mark.pair-active{background:#dbe8c8;color:#253825;border-color:#405738;outline:2px solid white;z-index:2}
-.comment{scroll-margin-block:20px}
-.mark{scroll-margin-block:64px}
+.comment{scroll-margin-block:calc(var(--mast-h,64px) + 24px) 24px}
+.mark{scroll-margin-block:calc(var(--mast-h,64px) + 120px) 48px}
+#note-editor{scroll-margin-top:calc(var(--mast-h,64px) + 16px)}
 .to-pin{padding:4px 0;color:var(--leaf);text-underline-offset:3px;text-decoration:underline;font-size:13px}
 @media(max-width:640px){
   .main:has(.reference-sheet){padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
@@ -190,7 +194,7 @@ details.sheet-tools{display:block;margin-top:12px;padding:12px 15px;background:v
 </head>
 <body>
 <a class="skip" href="#main">跳到写作区</a>
-<header class="mast"><div class="mast-left"><span class="book" aria-hidden="true"></span><span class="wordmark" lang="en">Paperroom</span><span class="mast-tag">作者写作室</span></div><div class="mast-actions"><span class="mast-right" id="connection">本地工作区</span><button type="button" class="secondary" id="open-checkpoints" aria-haspopup="dialog" disabled>存档</button><button type="button" class="secondary" id="open-assets" aria-haspopup="dialog">图片与表格</button><button type="button" class="secondary" id="open-time-journal" aria-haspopup="dialog">时间记录</button><button type="button" class="quiet" id="language-toggle"></button><button type="button" class="mobile-nav" id="menu" aria-controls="nav" aria-expanded="false">☰ 论文目录</button></div></header>
+<header class="mast"><div class="mast-left"><span class="book" aria-hidden="true"></span><span class="wordmark" lang="en">Paperroom</span><span class="mast-tag">作者写作室</span></div><div class="mast-actions"><span class="mast-right" id="connection">本地工作区</span><button type="button" class="secondary" id="open-checkpoints" aria-haspopup="dialog" disabled>存档</button><button type="button" class="secondary" id="open-assets" aria-haspopup="dialog" aria-controls="asset-browser" aria-expanded="false">图片与表格</button><button type="button" class="secondary" id="open-time-journal" aria-haspopup="dialog">时间记录</button><button type="button" class="quiet" id="language-toggle"></button><button type="button" class="mobile-nav" id="menu" aria-controls="nav" aria-expanded="false">☰ 论文目录</button></div></header>
 <aside id="checkpoint-stale" hidden role="alert"><span>项目已在另一个窗口切换存档。你可以复制本页的文字，再打开当前工作区。</span> <a id="open-current-checkpoint" target="_blank" rel="noopener">打开当前工作区</a></aside>
 <div class="shell"><nav class="rail" id="nav" aria-label="论文目录"></nav><main class="main" id="main" tabindex="-1"><div id="notice" role="status" aria-live="polite" class="notice"></div><div id="content"><p>正在读取写作项目…</p></div></main></div>
 <script id="author-clipboard">
@@ -280,21 +284,24 @@ details.sheet-tools{display:block;margin-top:12px;padding:12px 15px;background:v
     <div id="log-disclosures" class="journal-disclosures"></div>
     <div class="journal-actions">
       <button type="button" class="secondary" id="preview-log-btn">预览审稿人视角</button>
-      <button type="button" id="download-verifiable-log">导出写作日志</button>
+      <button type="button" class="primary" id="download-verifiable-log">导出写作日志</button>
     </div>
     <div id="log-preview-box" class="journal-preview" hidden></div>
   </section>
   <ol id="journal-events" aria-label="按提交顺序从新到旧排列的写作记录"></ol>
   <footer id="journal-export" hidden>
-    <button type="button" id="open-log-exporter">导出写作日志</button>
+    <button type="button" class="primary" id="open-log-exporter">导出写作日志</button>
     <button type="button" class="secondary" id="download-journal">下载本地核验包</button>
     <small>「导出写作日志」默认隐藏原文并可逐条勾选；「本地核验包」包含全部原文，请勿直接分享。</small>
   </footer>
 </dialog>
 <dialog id="asset-browser" aria-labelledby="assets-title">
-  <header class="reader-header">
+  <header class="reader-header" id="asset-header">
     <h2 id="assets-title">图片与表格</h2>
-    <button type="button" class="secondary" id="close-assets" autofocus>返回写作</button>
+    <div class="asset-win-actions">
+      <button type="button" class="quiet" id="asset-expand" aria-pressed="false" title="放大或还原窗口">放大</button>
+      <button type="button" class="secondary" id="close-assets" autofocus>关闭</button>
+    </div>
   </header>
   <div class="reader-tools">
     <fieldset class="reader-modes" id="asset-tabs" disabled>
@@ -312,11 +319,17 @@ details.sheet-tools{display:block;margin-top:12px;padding:12px 15px;background:v
   <section id="asset-view" hidden>
     <div class="asset-file-bar">
       <label><span class="visually-hidden">选择文件</span><select id="asset-file"></select></label>
+      <button type="button" class="quiet" id="asset-pdf-fit" hidden>适应宽度</button>
       <code id="asset-digest" translate="no"></code>
       <a id="asset-original" target="_blank" rel="noopener"></a>
     </div>
     <div id="asset-preview"></div>
   </section>
+  <div class="asset-resize asset-resize-w" data-resize="w" aria-hidden="true"></div>
+  <div class="asset-resize asset-resize-e" data-resize="e" aria-hidden="true"></div>
+  <div class="asset-resize asset-resize-s" data-resize="s" aria-hidden="true"></div>
+  <div class="asset-resize asset-resize-sw" data-resize="sw" aria-hidden="true"></div>
+  <div class="asset-resize asset-resize-se" data-resize="se" aria-hidden="true"></div>
 </dialog>
 <dialog id="document-reader" aria-labelledby="reader-title">
   <header class="reader-header">
@@ -496,9 +509,10 @@ function saveRoute(replace=false){
   history[replace?"replaceState":"pushState"](null,"",location.pathname+"?"+q);
 }
 const closingForNavigation=new Set();
-function closeReviewPanels(){
+function closeReviewPanels(keepFloatingAssets=false){
   if(el("version-manager").open)el("version-manager").close();
   for(const [panel,id] of [["figures","asset-browser"],["versions","document-reader"]]){
+    if(panel==="figures"&&keepFloatingAssets)continue;
     const dialog=el(id);
     if(dialog.open){closingForNavigation.add(panel);dialog.close()}
   }
@@ -637,7 +651,7 @@ async function flushDraft(k){
   })();
   await state.writing;
   state.writing=null;
-  if(model?.dirty && storageKey()===k && el("draft-hint"))el("draft-hint").textContent=draftHint();
+  if(model?.dirty && storageKey()===k && el("draft-hint")){el("draft-hint").textContent=draftHint();el("draft-hint").dataset.dirty="true"}
 }
 // Wait for the same portable drafts that are restored when the project is reopened.
 async function flushCheckpointDrafts(){
@@ -772,8 +786,10 @@ async function placeSpot(pages,spot,line,scrollBy){
 function spotDistance(a,b){return a&&b?Math.abs(a.page+a.f-b.page-b.f):Infinity}
 let manuscriptSide="after", manuscriptMemory={};
 function manuscriptLine(){
+  const mast=document.querySelector(".mast");
+  const mastBottom=mast?Math.max(0,mast.getBoundingClientRect().bottom):0;
   const bar=document.querySelector(".manuscript .page-bar");
-  const top=bar?Math.max(0,bar.getBoundingClientRect().bottom):0;
+  const top=Math.max(mastBottom,bar?bar.getBoundingClientRect().bottom:0);
   return top+(innerHeight-top)/3;
 }
 function manuscriptPages(side){return document.querySelectorAll('.page-set[data-set="'+side+'"] .page-frame')}
@@ -840,7 +856,7 @@ function blankItem(){
   if(route.view==="section")return {purpose:""};
   return "";
 }
-function touch(){if(!model)return;model.dirty=true;preserve();const h=el("draft-hint");if(h)h.textContent="草稿已暂存于本页"}
+function touch(){if(!model)return;model.dirty=true;preserve();const h=el("draft-hint");if(h){h.textContent="草稿已暂存于本页";h.dataset.dirty="true"}}
 function fixRoute(){
   const o=data.outline;
   const known=["assets","paper","section","paragraph","review"];
@@ -878,7 +894,7 @@ function part(t){return t&&typeof t==="object"?au(t.a):esc(t)}
 function crumb(parts){return '<p class="crumb" aria-label="当前位置">'+parts.filter(t=>t&&(typeof t!=="object"||t.a)).map(t=>'<span>'+part(t)+'</span>').join("")+'</p>'}
 function heading(parts,title,intro){
   const shown=["paper","section","paragraph","review"].includes(route.view);
-  const open=shown?'<div class="section-review-actions"><button id="open-section-assets" type="button" class="secondary" aria-haspopup="dialog">图片与表格</button><button id="open-document-reader" type="button" class="secondary" aria-haspopup="dialog">排版版本</button></div>':"";
+  const open=shown?'<div class="section-review-actions"><button id="open-document-reader" type="button" class="secondary" aria-haspopup="dialog">排版版本</button></div>':"";
   return '<header class="heading">'+crumb(parts)+'<div class="heading-with-reader"><h1>'+part(title)+'</h1>'+open+'</div><p class="intro">'+esc(intro)+'</p></header>';
 }
 function refBlock(title,body){return '<div class="ref-section"><h3>'+esc(title)+'</h3>'+body+'</div>'}
@@ -1037,7 +1053,7 @@ function recovery(){
 }
 function footer(label){
   const hint=model.dirty?draftHint():"提交后同步到 paper.md";
-  return '<div class="form-footer"><span class="muted" id="draft-hint">'+hint+'</span><button type="submit" class="primary">'+esc(label)+'</button></div>';
+  return '<div class="form-footer"><span class="muted" id="draft-hint" data-dirty="'+Boolean(model.dirty)+'">'+hint+'</span><button type="submit" class="primary">'+esc(label)+'</button></div>';
 }
 function assetsView(){
   const f=model.fields;
@@ -1303,10 +1319,12 @@ async function openAtOutlinePlace(){
   await pagesReady(frames,page-1);
   const target=el("page-"+page);
   if(!target)return;
-  // Start with the page label below the sticky version bar.
+  // Start with the page label below the sticky masthead and version bar.
+  const mast=document.querySelector(".mast");
+  const mastH=mast?mast.getBoundingClientRect().height:0;
   const bar=document.querySelector(".manuscript.has-baseline .page-bar");
   const label=target.previousElementSibling?.classList.contains("page-label")?target.previousElementSibling:target;
-  window.scrollTo({top:window.scrollY+label.getBoundingClientRect().top-(bar?bar.getBoundingClientRect().height:0)-8,behavior:"instant"});
+  window.scrollTo({top:window.scrollY+label.getBoundingClientRect().top-mastH-(bar?bar.getBoundingClientRect().height:0)-8,behavior:"instant"});
 }
 function render(){
   const previous=el("reference-sheet");
@@ -1314,6 +1332,12 @@ function render(){
   const open=previous?.classList.contains("open");
   const folds=[...(previous?.querySelectorAll('.context-fold')||[])].map(f=>f.open);
   renderNav();document.body.classList.toggle("review-mode",route.view==="review");
+  const nav=el("nav"),navCur=nav?.querySelector('[aria-current="page"]');
+  if(navCur&&nav.scrollHeight>nav.clientHeight){
+    const navRect=nav.getBoundingClientRect(),curRect=navCur.getBoundingClientRect();
+    if(curRect.top<navRect.top+8)nav.scrollTop+=curRect.top-navRect.top-12;
+    else if(curRect.bottom>navRect.bottom-8)nav.scrollTop+=curRect.bottom-navRect.bottom+12;
+  }
   el("content").innerHTML=route.view==="assets"?assetsView():route.view==="review"?reviewView():planView();
   if(route.view==="review")window.PaperroomPdf?.mount(el("content"));
   updateReferenceJumps();
@@ -1387,9 +1411,10 @@ async function loadView(next=null,replace=false){
   if(model)preserve();
   const id=++loadId;
   if(next){
-    closeReviewPanels();
+    const keepAssets=!next.panel&&el("asset-browser").open&&!window.matchMedia("(max-width:720px)").matches&&!route.build;
+    closeReviewPanels(keepAssets);
     model=null;el("content").inert=true;
-    route=next;selectedRevision=0;
+    route=keepAssets?{...next,panel:"figures"}:next;selectedRevision=0;
     manuscriptSide="after";manuscriptMemory={};
     saveRoute(replace);el("nav").classList.remove("open");el("menu").setAttribute("aria-expanded","false");
     notice();
@@ -1416,7 +1441,7 @@ async function loadView(next=null,replace=false){
     el("content").inert=false;el("connection").textContent="本地工作区";el("open-checkpoints").disabled=false;
     if(route.view==="review")openAtOutlinePlace();
     if(next){window.scrollTo(0,0);el("main").focus({preventScroll:true})}
-    await openRoutePanel(id);
+    if(!(route.panel==="figures"&&!route.build&&el("asset-browser").open))await openRoutePanel(id);
   }catch(err){
     if(id!==loadId)return;
     if((route.panel||route.revision!==undefined)&&!model){
@@ -1641,6 +1666,13 @@ document.addEventListener("keydown",e=>{
   if(e.key==="Escape"&&el("reference-toggle")?.getAttribute("aria-expanded")==="true"){
     toggleReference(false);el("reference-toggle").focus();e.preventDefault();
   }
+  if((e.metaKey||e.ctrlKey)&&!e.altKey&&e.key.toLowerCase()==="s"){
+    const form=el("author-form");
+    if(form&&!busy&&!document.body.dataset.checkpointStale&&!document.querySelector("#document-reader[open], #checkpoint-dialog[open], #time-journal[open], #version-manager[open]")){
+      e.preventDefault();
+      try{submit(cleanForm())}catch(err){safeError(err)}
+    }
+  }
 });
 document.addEventListener("input",input);
 document.addEventListener("change",async e=>{
@@ -1695,7 +1727,7 @@ window.addEventListener("popstate",()=>{
 });
 let refreshing=false;
 async function sync(){
-  if(document.body.dataset.checkpointStale||!data||!model||busy||refreshing||document.hidden||el("document-reader").open||el("asset-browser").open||el("checkpoint-dialog").open)return;
+  if(document.body.dataset.checkpointStale||!data||!model||busy||refreshing||document.hidden||el("document-reader").open||(el("asset-browser").open&&window.matchMedia("(max-width:720px)").matches)||el("checkpoint-dialog").open)return;
   const req=loadId;refreshing=true;
   try{
     const incoming=await fetchData(dataUrl());

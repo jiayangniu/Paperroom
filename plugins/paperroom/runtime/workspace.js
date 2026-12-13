@@ -1088,6 +1088,7 @@
     rangeRequest++;
     clearPreview();
     if (logPanel) logPanel.hidden = true;
+    if (openLogBtn) openLogBtn.hidden = false;
     if (choices) choices.textContent = "";
   }
 
@@ -1124,7 +1125,9 @@
 
   if (openLogBtn && logPanel) {
     openLogBtn.addEventListener("click", () => {
+      openLogBtn.hidden = true;
       logPanel.hidden = false;
+      logPanel.scrollIntoView?.({block: "nearest"});
       return refreshChoices(true);
     });
     closeLogBtn.addEventListener("click", closeExporter);
@@ -1274,13 +1277,124 @@
 (() => {
   "use strict";
   const dialog = el("asset-browser");
+  const header = el("asset-header");
+  const openBtn = el("open-assets");
+  const expandBtn = el("asset-expand");
+  const pdfFitBtn = el("asset-pdf-fit");
   const tabs = el("asset-tabs");
   const picker = el("asset-file");
   const preview = el("asset-preview");
   const refresh = el("asset-refresh");
   const directory = el("asset-directory");
+  const narrow = window.matchMedia ? window.matchMedia("(max-width:720px)") : {matches: false};
+  const BOX_KEY = "paperroom-assets-box";
+  const trSafe = text => typeof tr === "function" ? tr(text) : text;
   let index, build, section, group = "figures", request = 0;
   let selected = {};
+  let savedBox = null, restoreBox = null, expanded = false, opener = null;
+  let pdfFit = "page", activePdf = null;
+
+  function readBox() {
+    if (savedBox) return savedBox;
+    try {
+      const raw = globalThis.sessionStorage?.getItem(BOX_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && ["left", "top", "width", "height"].every(k => Number.isFinite(parsed[k]))) savedBox = parsed;
+      }
+    } catch {}
+    return savedBox;
+  }
+
+  function writeBox(box) {
+    savedBox = box;
+    try { globalThis.sessionStorage?.setItem(BOX_KEY, JSON.stringify(box)); } catch {}
+  }
+
+  function defaultBox() {
+    const vw = globalThis.window?.innerWidth || 1280;
+    const vh = globalThis.window?.innerHeight || 860;
+    const mast = globalThis.document?.querySelector?.(".mast");
+    const mastBottom = mast?.getBoundingClientRect ? Math.round(mast.getBoundingClientRect().bottom) : 64;
+    const width = Math.round(Math.min(660, Math.max(400, vw * 0.44)));
+    const height = Math.round(Math.min(720, Math.max(380, vh - mastBottom - 36)));
+    const left = Math.max(12, vw - width - 24);
+    const top = Math.min(Math.max(12, mastBottom + 12), Math.max(12, vh - height - 16));
+    return {left, top, width, height};
+  }
+
+  function clampBox(box) {
+    const vw = globalThis.window?.innerWidth || 1280;
+    const vh = globalThis.window?.innerHeight || 860;
+    const minW = Math.min(360, Math.max(240, vw - 16));
+    const minH = Math.min(280, Math.max(220, vh - 16));
+    const maxW = Math.max(minW, vw - 16);
+    const maxH = Math.max(minH, vh - 16);
+    const width = Math.min(maxW, Math.max(minW, Math.round(box.width)));
+    const height = Math.min(maxH, Math.max(minH, Math.round(box.height)));
+    const left = Math.min(Math.max(8, Math.round(box.left)), Math.max(8, vw - width - 8));
+    const top = Math.min(Math.max(8, Math.round(box.top)), Math.max(8, vh - height - 8));
+    return {left, top, width, height};
+  }
+
+  function applyBox(box) {
+    if (!dialog.style || narrow.matches) return;
+    const next = clampBox(box);
+    dialog.style.left = next.left + "px";
+    dialog.style.top = next.top + "px";
+    dialog.style.width = next.width + "px";
+    dialog.style.height = next.height + "px";
+    return next;
+  }
+
+  function clearBox() {
+    if (!dialog.style) return;
+    dialog.style.left = "";
+    dialog.style.top = "";
+    dialog.style.width = "";
+    dialog.style.height = "";
+  }
+
+  function currentBox() {
+    const rect = dialog.getBoundingClientRect?.();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
+    }
+    return readBox() || defaultBox();
+  }
+
+  function setExpanded(next) {
+    expanded = next;
+    if (!expandBtn) return;
+    expandBtn.setAttribute?.("aria-pressed", String(expanded));
+    expandBtn.textContent = trSafe(expanded ? "还原" : "放大");
+  }
+
+  function toggleExpand() {
+    if (narrow.matches || !dialog.open) return;
+    if (!expanded) {
+      restoreBox = currentBox();
+      const vw = globalThis.window?.innerWidth || 1280;
+      const vh = globalThis.window?.innerHeight || 860;
+      const mast = globalThis.document?.querySelector?.(".mast");
+      const mastBottom = mast?.getBoundingClientRect ? Math.round(mast.getBoundingClientRect().bottom) : 64;
+      const width = Math.min(1160, Math.max(420, vw - 32));
+      const height = Math.min(840, Math.max(360, vh - mastBottom - 28));
+      const left = Math.round((vw - width) / 2);
+      const top = Math.max(12, mastBottom + 12);
+      setExpanded(true);
+      applyBox({left, top, width, height});
+    } else {
+      setExpanded(false);
+      const box = applyBox(restoreBox || readBox() || defaultBox());
+      if (box) writeBox(box);
+    }
+  }
+
+  function syncOpenState() {
+    openBtn?.classList?.toggle?.("is-active", Boolean(dialog.open));
+    openBtn?.setAttribute?.("aria-expanded", String(Boolean(dialog.open)));
+  }
 
   function status(message, error = false) {
     el("assets-status").textContent = message;
@@ -1301,10 +1415,32 @@
     return item.path.startsWith(prefix) ? item.path.slice(prefix.length) : item.name;
   }
 
+  function mountPdfFrame(spec, existing = null) {
+    const frame = existing || document.createElement("iframe");
+    frame.setAttribute("translate", "no");
+    frame.title = spec.title;
+    frame.classList.remove("sized-pdf", "paged-pdf");
+    const fitWidth = !spec.single || pdfFit === "width";
+    if (spec.single && !fitWidth) {
+      frame.style.setProperty("--page-height-ratio", String(spec.ratio));
+      frame.classList.add("sized-pdf");
+    } else {
+      frame.classList.add("paged-pdf");
+    }
+    frame.src = spec.url + (fitWidth ? "#view=FitH&navpanes=0" : "#view=Fit&navpanes=0&toolbar=0");
+    if (!existing) preview.replaceChildren(frame);
+    if (pdfFitBtn) {
+      pdfFitBtn.hidden = !spec.single;
+      pdfFitBtn.textContent = trSafe(fitWidth ? "适应页面" : "适应宽度");
+    }
+  }
+
   function showPreview() {
     const item = files().find(file => (build ? file.key : file.id) === picker.value);
     const link = el("asset-original"), digest = el("asset-digest");
     preview.replaceChildren();
+    activePdf = null;
+    if (pdfFitBtn) pdfFitBtn.hidden = true;
     link.hidden = digest.hidden = !item;
     if (!item) {
       status("所选文件已移出此目录。");
@@ -1318,8 +1454,7 @@
     digest.textContent = build ? "" : "SHA-256 " + item.digest.slice(0, 12);
     digest.title = build ? "" : item.digest;
     if (!build && item.kind === "pdf") {
-      // A single page opens without the viewer's sidebar and toolbar, fitted to the
-      // width with the frame cut to the page; multi-page PDFs keep paging and zoom.
+      pdfFit = "page";
       const frame = document.createElement("iframe");
       frame.setAttribute("translate", "no");
       frame.title = item.name;
@@ -1328,11 +1463,8 @@
       const open = layout => {
         if (!frame.isConnected || picker.value !== shown) return;
         const single = layout?.pages === 1 && layout.ratio > 0;
-        if (single) {
-          frame.style.setProperty("--page-height-ratio", String(layout.ratio));
-          frame.classList.add("sized-pdf");
-        } else frame.classList.add("paged-pdf");
-        frame.src = url + "#view=FitH&navpanes=0" + (single ? "&toolbar=0&scrollbar=0" : "");
+        activePdf = {url, title: item.name, single, ratio: layout?.ratio || 0};
+        mountPdfFrame(activePdf, frame);
       };
       fetch(url + "&layout=1").then(response => response.ok ? response.json() : null)
         .then(open, () => open(null));
@@ -1363,6 +1495,7 @@
     const items = files();
     picker.replaceChildren();
     preview.replaceChildren();
+    if (pdfFitBtn) pdfFitBtn.hidden = true;
     el("asset-view").hidden = !items.length;
     if (!items.length) {
       if (build) status("这一类还没有内容。");
@@ -1398,6 +1531,7 @@
     el("asset-build").textContent = build ? tr("第 " + build + " 次编译") : "";
     tabs.disabled = refresh.disabled = true;
     directory.hidden = el("asset-view").hidden = true;
+    if (pdfFitBtn) pdfFitBtn.hidden = true;
     preview.replaceChildren();
     status("正在读取图表…");
     try {
@@ -1422,7 +1556,19 @@
   }
 
   function openAssets(options = {}) {
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      opener = globalThis.document?.activeElement || null;
+      setExpanded(false);
+      if (narrow.matches) {
+        clearBox();
+        dialog.showModal();
+      } else {
+        if (dialog.show) dialog.show(); else dialog.showModal();
+        const box = applyBox(readBox() || defaultBox());
+        if (box) writeBox(box);
+      }
+      syncOpenState();
+    }
     const sections = [...arr(data?.outline?.sections), ...arr(data?.archived)];
     section = options.build && sections.find(s => s.id === options.section);
     group = "figures";
@@ -1430,10 +1576,111 @@
     return load(options.build || null, true);
   }
 
+  if (header?.addEventListener) {
+    header.addEventListener("pointerdown", event => {
+      if (narrow.matches || event.button !== 0 || event.target.closest?.("button,a,input,select,textarea")) return;
+      const start = currentBox();
+      const clamped = applyBox(start) || start;
+      const startX = event.clientX, startY = event.clientY;
+      let moved = false;
+      dialog.classList.add("is-interacting");
+      const move = e => {
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        if (!moved && Math.abs(dx) + Math.abs(dy) < 3) return;
+        moved = true;
+        if (expanded) setExpanded(false);
+        applyBox({left: clamped.left + dx, top: clamped.top + dy, width: clamped.width, height: clamped.height});
+      };
+      const done = () => {
+        window.removeEventListener?.("pointermove", move);
+        window.removeEventListener?.("pointerup", done);
+        window.removeEventListener?.("pointercancel", done);
+        dialog.classList.remove("is-interacting");
+        if (moved && !expanded) writeBox(currentBox());
+      };
+      window.addEventListener?.("pointermove", move);
+      window.addEventListener?.("pointerup", done);
+      window.addEventListener?.("pointercancel", done);
+    });
+    header.addEventListener("dblclick", event => {
+      if (!event.target.closest?.("button,a,input,select,textarea")) toggleExpand();
+    });
+  }
+
+  for (const handle of dialog.querySelectorAll?.(".asset-resize") || []) {
+    if (!handle?.dataset?.resize || !handle.addEventListener) continue;
+    handle.addEventListener("pointerdown", event => {
+      if (narrow.matches || event.button !== 0) return;
+      event.preventDefault();
+      const dir = handle.dataset.resize;
+      const start = currentBox();
+      const startX = event.clientX, startY = event.clientY;
+      const vw = globalThis.window?.innerWidth || 1280;
+      const vh = globalThis.window?.innerHeight || 860;
+      const minW = Math.min(360, vw - 16), minH = Math.min(280, vh - 16);
+      const rightEdge = start.left + start.width;
+      if (expanded) setExpanded(false);
+      dialog.classList.add("is-interacting");
+      const move = e => {
+        const dx = e.clientX - startX, dy = e.clientY - startY;
+        let left = start.left, width = start.width, height = start.height;
+        if (dir.includes("w")) {
+          left = Math.max(8, Math.min(rightEdge - minW, start.left + dx));
+          width = rightEdge - left;
+        } else if (dir.includes("e")) {
+          width = Math.min(vw - 8 - start.left, Math.max(minW, start.width + dx));
+        }
+        if (dir.includes("s")) {
+          height = Math.min(vh - 8 - start.top, Math.max(minH, start.height + dy));
+        }
+        applyBox({left, top: start.top, width, height});
+      };
+      const done = () => {
+        window.removeEventListener?.("pointermove", move);
+        window.removeEventListener?.("pointerup", done);
+        window.removeEventListener?.("pointercancel", done);
+        dialog.classList.remove("is-interacting");
+        writeBox(currentBox());
+      };
+      window.addEventListener?.("pointermove", move);
+      window.addEventListener?.("pointerup", done);
+      window.addEventListener?.("pointercancel", done);
+    });
+  }
+
+  expandBtn?.addEventListener?.("click", toggleExpand);
+  pdfFitBtn?.addEventListener?.("click", () => {
+    if (!activePdf?.single) return;
+    pdfFit = pdfFit === "width" ? "page" : "width";
+    mountPdfFrame(activePdf);
+  });
+
+  dialog.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      dialog.close();
+    }
+  });
+
+  window.addEventListener?.("resize", () => {
+    if (!dialog.open) return;
+    if (narrow.matches) clearBox();
+    else applyBox(currentBox());
+  });
+
+  narrow.addEventListener?.("change", () => {
+    if (!dialog.open) return;
+    if (narrow.matches) clearBox();
+    else applyBox(readBox() || defaultBox());
+  });
+
   window.openPaperroomAssets = openAssets;
-  el("open-assets").addEventListener("click", () => openAssets());
-  document.addEventListener("click", event => {
-    if (event.target.closest?.("#open-section-assets")) openAssets();
+  openBtn.addEventListener("click", () => {
+    if (dialog.open && !build) {
+      dialog.close();
+      return;
+    }
+    openAssets();
   });
   el("asset-current").addEventListener("click", () => openAssets());
   tabs.addEventListener("change", event => {
@@ -1444,11 +1691,21 @@
   refresh.addEventListener("click", () => load(build));
   el("close-assets").addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => {
+    const inside = dialog.contains?.(globalThis.document?.activeElement);
     if (!dialog.open) {
       ++request;
       preview.replaceChildren();
+      activePdf = null;
+      if (pdfFitBtn) pdfFitBtn.hidden = true;
+      dialog.classList.remove("is-interacting");
     }
+    syncOpenState();
     clearPanelRoute("figures");
+    if (inside) {
+      const target = opener?.isConnected && !dialog.contains?.(opener) ? opener : openBtn;
+      target?.focus?.({preventScroll: true});
+    }
+    opener = null;
   });
 })();
 
@@ -1473,14 +1730,21 @@ if (window.MutationObserver) (() => {
   let frame = 0;
   const fit = () => {
     frame = 0;
+    const mast = document.querySelector(".mast");
+    const mastH = mast ? Math.round(mast.getBoundingClientRect().height) : 64;
+    document.documentElement.style.setProperty("--mast-h", mastH + "px");
     const sheet = document.querySelector(".plan-reference");
     if (!sheet) return;
-    const top = Math.max(16, sheet.getBoundingClientRect().top);
-    sheet.style.setProperty("--reference-room", Math.max(260, Math.round(innerHeight - top - 16)) + "px");
+    const top = Math.max(mastH + 16, sheet.getBoundingClientRect().top);
+    sheet.style.setProperty("--reference-room", Math.max(220, Math.round(innerHeight - top - 16)) + "px");
   };
   const soon = () => { if (!frame) frame = requestAnimationFrame(fit); };
   addEventListener("scroll", soon, {passive:true});
   addEventListener("resize", soon);
+  if (window.ResizeObserver) {
+    const mast = document.querySelector(".mast");
+    if (mast) new ResizeObserver(soon).observe(mast);
+  }
   new MutationObserver(soon).observe(el("content"), {childList:true});
   fit();
 })();

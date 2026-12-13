@@ -62,7 +62,7 @@ try {
   await p.waitFor("document.querySelector('.reader-pane')");
   await check("reader");
   await p.click("#close-reader");
-  await p.click("#open-section-assets");
+  await p.click("#open-assets");
   await p.waitFor("el('asset-file').options.length === 2 && !el('asset-view').hidden");
   assert.equal(await p.eval("return el('asset-directory').textContent"), "paperroom-assets/figures/");
   assert.equal(await p.eval("return document.querySelectorAll('#asset-tabs input').length"), 2);

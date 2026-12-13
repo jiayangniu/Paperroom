@@ -27,6 +27,8 @@ EXACT = {
     "当前对话尚未选择这篇论文的 Paperroom 写作间。请等作者明确要求打开或使用 Paperroom。":
         "This manuscript's Paperroom workspace has not been selected in this conversation. Wait for the author to ask to open or use Paperroom.",
     "图片与表格": "Figures & tables", "图片": "Figures", "表格": "Tables",
+    "关闭": "Close", "放大": "Expand", "还原": "Restore", "放大或还原窗口": "Expand or restore window",
+    "适应宽度": "Fit width", "适应页面": "Fit page",
     "选择文件": "Select a file", "当前文件": "Prepared files", "打开原文件": "Open original file",
     "所选文件已移出此目录。": "The selected file is no longer in this folder.",
     "文件已更新，请刷新列表查看当前版本。": "The file has changed. Refresh the list to view the current version.",

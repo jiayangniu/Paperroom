@@ -12,8 +12,8 @@ try {
     await page.type("unsent outline");
     await page.waitFor("el('draft-hint').textContent.includes('草稿已保存在此项目')");
     await page.goto(base + "view=review&section=" + section);
-    await page.waitFor("el('note-body')");
-    await page.click("#page-1 img");
+    await page.waitFor("el('note-body') && document.querySelector('#page-1 [data-page]:not([hidden])')?.getBoundingClientRect().height > 0");
+    await page.click("#page-1 [data-page]:not([hidden])");
     await page.click("#note-body");
     await page.type("unsent review");
     await page.waitFor("el('draft-hint').textContent.includes('草稿已保存在此项目')");
