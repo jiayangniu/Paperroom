@@ -201,6 +201,11 @@ canvas.pdf-canvas{aspect-ratio:8.5 / 11}
 .asset-win-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
 #asset-browser .asset-win-actions .secondary,#asset-browser .asset-win-actions .quiet{min-height:32px;padding:4px 10px;font-size:13px}
 #asset-browser .reader-tools{flex:0 0 auto;margin:10px 16px 6px}
+body.assets-standalone{overflow:hidden}
+body.assets-standalone .mast,body.assets-standalone .shell,body.assets-standalone #checkpoint-stale{display:none!important}
+body.assets-standalone #asset-browser{position:fixed;inset:0;width:100vw!important;max-width:100vw!important;height:100vh!important;height:100dvh!important;max-height:100vh!important;max-height:100dvh!important;left:0!important;top:0!important;margin:0;border:0;border-radius:0;box-shadow:none}
+body.assets-standalone #asset-browser .reader-header{cursor:default}
+body.assets-standalone #asset-browser .asset-resize{display:none}
 #asset-refresh{margin-left:auto}
 #asset-archive{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}
 #asset-file{font:inherit;max-width:100%}

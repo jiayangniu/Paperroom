@@ -299,6 +299,8 @@ details.sheet-tools{display:block;margin-top:12px;padding:12px 15px;background:v
   <header class="reader-header" id="asset-header">
     <h2 id="assets-title">图片与表格</h2>
     <div class="asset-win-actions">
+      <button type="button" class="quiet" id="asset-popout" title="在独立窗口中打开，可拖到其他显示器">独立窗口 ↗</button>
+      <button type="button" class="quiet" id="asset-dock" hidden>回到页内</button>
       <button type="button" class="quiet" id="asset-expand" aria-pressed="false" title="放大或还原窗口">放大</button>
       <button type="button" class="secondary" id="close-assets" autofocus>关闭</button>
     </div>
@@ -494,7 +496,7 @@ const emptyNote = () => ({paragraph:"",quote:"",location:"",kind:"change",text:"
 function readRoute(){
   const params=new URLSearchParams(location.search);
   const result={view:params.get("view")||"",section:params.get("section")||"",paragraph:params.get("paragraph")||""};
-  for(const key of ["revision","panel","build","scope","before","after","mode"]){
+  for(const key of ["revision","panel","build","scope","before","after","mode","standalone","group","asset"]){
     if(params.has(key))result[key]=params.get(key);
   }
   return result;
@@ -522,7 +524,7 @@ function clearPanelRoute(panel){
   if(!route?.panel||route.panel!==panel)return;
   const dialog=el(panel==="figures"?"asset-browser":"document-reader");
   if(dialog?.open)return;
-  for(const key of ["panel","scope","build","before","after","mode"])delete route[key];
+  for(const key of ["panel","scope","build","before","after","mode","standalone","group","asset"])delete route[key];
   saveRoute(true);
 }
 function setPanelRoute(panel,selection={}){
@@ -1398,12 +1400,18 @@ function checkGeneration(payload){
     throw Error("项目已切换存档。请打开当前工作区。");
   }
 }
-async function fetchData(url){
-  const response=await fetch(url,{cache:"no-store"});
+let lastWorkspaceUrl="", lastWorkspaceEtag="";
+async function fetchData(url, {conditional=false}={}){
+  const headers={};
+  if(conditional && url===lastWorkspaceUrl && lastWorkspaceEtag)headers["If-None-Match"]=lastWorkspaceEtag;
+  const response=await fetch(url,{cache:"no-store",headers});
+  checkRoomVersion(response);
+  if(response.status===304)return null;
   const payload=await response.json();
   if(!response.ok||!payload.outline)throw Error(payload.error||"无法读取此论文的工作区。");
   checkGeneration(payload);
-  checkRoomVersion(response);
+  lastWorkspaceUrl=url;
+  lastWorkspaceEtag=response.headers.get("ETag")||"";
   return payload;
 }
 async function loadView(next=null,replace=false){
@@ -1730,9 +1738,10 @@ async function sync(){
   if(document.body.dataset.checkpointStale||!data||!model||busy||refreshing||document.hidden||el("document-reader").open||(el("asset-browser").open&&window.matchMedia("(max-width:720px)").matches)||el("checkpoint-dialog").open)return;
   const req=loadId;refreshing=true;
   try{
-    const incoming=await fetchData(dataUrl());
+    const incoming=await fetchData(dataUrl(),{conditional:true});
     if(req!==loadId||busy)return;
     el("connection").textContent="本地工作区";
+    if(!incoming)return;
     const planSlot=el("plan-reference-slot");
     if(planSlot&&incoming.outline.version===data.outline.version){
       const current=route.view==="paper"?data.outline:sec();

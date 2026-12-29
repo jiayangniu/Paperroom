@@ -13,7 +13,7 @@ const paneSpot=side=>`const b=document.querySelector('[data-pane=${side}] .reade
 const paneTop=side=>`const b=document.querySelector('[data-pane=${side}] .reader-pages');return readSpot(b.querySelectorAll('figure'),b.getBoundingClientRect().top+12).page`;
 // Scroll a pane so its reading line sits at `at` (page index + fraction).
 const scrollPane=(side,at)=>`const b=document.querySelector('[data-pane=${side}] .reader-pages');const f=b.querySelectorAll('figure')[${Math.floor(at)}].getBoundingClientRect();const r=b.getBoundingClientRect();b.scrollTop+=f.top+${at%1}*f.height-(r.top+r.height/3)`;
-const loaded=sel=>`[...document.querySelectorAll('${sel} img')].every(i=>i.complete&&i.naturalWidth)`;
+const loaded=sel=>`(()=>{const imgs=[...document.querySelectorAll('${sel} img:not([hidden])')];return imgs.length>0&&imgs.every(i=>i.complete&&i.naturalWidth)})()`;
 const panes=()=>p.eval("return [...document.querySelectorAll('.reader-pane')].map(n=>n.dataset.pane+':'+n.dataset.doc)");
 try{
   // ---------- Desktop review page: the latest version, flipped against the one before ----------

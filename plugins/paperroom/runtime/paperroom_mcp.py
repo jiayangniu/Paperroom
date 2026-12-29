@@ -26,7 +26,7 @@ import versions
 import workspace_server as workspace
 from workspace_server import database_path
 
-VERSION = "0.7.6"
+VERSION = "0.7.7"
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 PROJECT = {"type":"string","description":"Absolute directory of the active manuscript. Use the same manuscript root in both clients. When multiple papers are open, choose the one named by the author."}
 TASK = {"type":"string","description":"Task id returned by writing_status or begin_writing."}
@@ -87,8 +87,9 @@ TOOLS = [
           "after":{"type":"integer","minimum":0,"description":"With mode=compare: stable number of the later entry. Resolve a current Vn via workspace_status.versions[].display_number."},
           "revision":{"type":"integer","minimum":0,"description":"With view=review: stable number of the entry for notes. Omit for the latest. A cleaned entry in archived_versions keeps its notes."},
           "view":{"type":"string","enum":["assets","paper","section","paragraph","review"]}}, []),
-    tool("workspace_status", "Read paper.md, outline IDs and per-paragraph write permissions, and the saved paper versions with the author's notes. Select a section to read its paragraph roles and draft state.",
-         {"section":{"type":"string"}}, []),
+    tool("workspace_status", "Read paper.md, outline IDs and per-paragraph write permissions, and the saved paper versions with the author's notes. Pass section to read that section's full paragraph roles, sentence intents, and draft state; without section, returns lightweight section summaries (set full_outline=true only if every section's full paragraphs are needed).",
+         {"section":{"type":"string"},
+          "full_outline":{"type":"boolean","description":"Default false trims other sections to lightweight summaries. Set true only when you need all sections' full paragraphs and sentences."}}, []),
     tool("update_research_assets", "Record the research question and evidence summary agreed with the author. This only updates the reference material, never writes an author's outline or review.",
          {"version":{"type":"integer","minimum":0},"question":{"type":"string"},"evidence":{"type":"string"},
           "affected_sections":{"type":"array","items":{"type":"string"},"description":"IDs whose plans the author explicitly wants to reconsider because the assets changed."}},
@@ -380,6 +381,37 @@ def ensure_original(project, section_id=None):
     return {"version": 0, "pages": saved["pages"]} if saved else None
 
 
+def compact_section(sec, *, full=False, paragraph=None):
+    if full and paragraph is None:
+        return sec
+    paras = sec.get("paragraphs") or []
+    if full and paragraph is not None:
+        kept = [p for p in paras if p.get("id") == paragraph]
+        out = {k: v for k, v in sec.items() if k != "paragraphs"}
+        out["paragraphs"] = kept
+        if len(kept) < len(paras):
+            out["paragraph_count"] = len(paras)
+            out["paragraphs_omitted"] = len(paras) - len(kept)
+        return out
+    summary = {k: sec[k] for k in ("id", "title", "purpose", "adopted", "planned") if k in sec}
+    summary["paragraph_count"] = len(paras)
+    summary["ready_count"] = sum(1 for p in paras if p.get("ready"))
+    if paras:
+        summary["paragraphs_omitted"] = True
+    return summary
+
+
+def compact_outline(plan, *, section=None, paragraph=None):
+    if not isinstance(plan, dict) or "sections" not in plan:
+        return plan
+    sections = [
+        compact_section(s, full=(section is not None and s.get("id") == section),
+                        paragraph=paragraph if (section is not None and s.get("id") == section) else None)
+        for s in plan["sections"]
+    ]
+    return {**plan, "sections": sections}
+
+
 def workspace_call(name, args, project):
     if name == "workspace_status":
         path = database_path(project)
@@ -390,6 +422,8 @@ def workspace_call(name, args, project):
             state = workspace.snapshot(None, project, args.get("section"))
         if "section" in args and state["section"] != args["section"]:
             raise ValueError("所选章节不存在，请刷新工作区。")
+        if not args.get("full_outline"):
+            state["outline"] = compact_outline(state["outline"], section=args.get("section"))
         state = with_original_hint(state, project)
         try:
             state["prepared_assets"] = assets.prepared_summary(project)
@@ -403,24 +437,27 @@ def workspace_call(name, args, project):
         if name == "update_research_assets":
             plan = outline.update_assets(db, project, args["version"], args["question"], args["evidence"],
                                          affected_sections=args.get("affected_sections", []))
-            return {"outline": plan}
+            return {"outline": compact_outline(plan)}
         if name == "propose_paper_outline":
             plan = outline.propose(db, project, args["version"], args["sections"], args.get("reopen"))
-            return attach_room({"outline": plan, "note": "请作者在写作间的整篇大纲中读过后采用。"}, project,
+            return attach_room({"outline": compact_outline(plan), "note": "请作者在写作间的整篇大纲中读过后采用。"}, project,
                                query={"view": "paper"})
         if name == "apply_paper_polish":
-            return {"outline": outline.apply_paper_polish(db, project, args["version"], args["changes"])}
+            plan = outline.apply_paper_polish(db, project, args["version"], args["changes"])
+            return {"outline": compact_outline(plan)}
         if name == "apply_paragraph_polish":
-            return {"outline": outline.apply_paragraph_polish(db, project, args["version"], args["section"],
-                                                              args["paragraph"], args["changes"])}
+            plan = outline.apply_paragraph_polish(db, project, args["version"], args["section"],
+                                                  args["paragraph"], args["changes"])
+            return {"outline": compact_outline(plan, section=args["section"], paragraph=args["paragraph"])}
         if name == "apply_section_polish":
             plan = outline.apply_section_polish(db, project, args["version"], args["section"], args["changes"])
-            return {"outline": plan}
+            return {"outline": compact_outline(plan, section=args["section"])}
         if name == "suggest_paper_reference":
-            return {"outline": outline.set_hint(db, project, None, args["text"])}
+            plan = outline.set_hint(db, project, None, args["text"])
+            return {"outline": compact_outline(plan)}
         if name == "suggest_section_plan":
             plan = outline.set_hint(db, project, args["section"], args["text"])
-            return attach_room({"outline": plan}, project,
+            return attach_room({"outline": compact_outline(plan, section=args["section"])}, project,
                                query={"view": "section", "section": args["section"]})
         if name == "prepare_sentence_references":
             return sentence_references.prepare(db, project, args["section"], args.get("wait_seconds", 0))

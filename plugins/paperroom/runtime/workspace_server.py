@@ -329,7 +329,23 @@ def handler_for(database, token, project, room_version=None):
                     return self.reply(outline_draft(None, key))
                 if url.path == "/api/workspace":
                     section = parse_qs(url.query).get("section", [None])[0]
-                    return self.reply(read_snapshot(project, section))
+                    body = json.dumps(read_snapshot(project, section), ensure_ascii=False).encode("utf-8")
+                    etag = '"' + hashlib.sha256(body).hexdigest()[:24] + '"'
+                    if self.headers.get("If-None-Match") == etag:
+                        self.send_response(304)
+                        self.send_header("ETag", etag)
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        return
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if url.path in ("/api/assets", "/api/prepared-assets"):
                     requested = parse_qs(url.query, keep_blank_values=True).get("build")
                     if requested is None:

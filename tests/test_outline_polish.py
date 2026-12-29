@@ -102,8 +102,14 @@ class PolishTests(unittest.TestCase):
                 polish(bad)
             self.assertEqual(self.paper.state(), plan)
         result = polish(changes)
-        revised = result["sections"][1]
-        self.assertEqual(result["sections"][0], plan["sections"][0])
+        revised_summary = result["sections"][1]
+        self.assertEqual((revised_summary["title"], revised_summary["purpose"]), ("Revised methods", "Introduce the rule."))
+        self.assertTrue(revised_summary["adopted"])
+        self.assertTrue(revised_summary["planned"])
+        self.assertTrue(revised_summary["paragraphs_omitted"])
+        full = self.paper.state()
+        revised = full["sections"][1]
+        self.assertEqual(full["sections"][0], plan["sections"][0])
         self.assertEqual((revised["title"], revised["purpose"]), ("Revised methods", "Introduce the rule."))
         self.assertTrue(revised["adopted"])
         self.assertTrue(revised["planned"])
@@ -112,7 +118,6 @@ class PolishTests(unittest.TestCase):
         self.assertEqual(revised["subheadings"], target["subheadings"])
         self.assertEqual(revised["paragraphs"][0]["id"], pid)
         self.assertEqual(revised["paragraphs"][0]["sentences"], ["Introduce the cost."])
-        self.assertEqual(self.paper.state(), result)
         with self.paper.db() as db:
             ev = journal.export_events(db)[-1]
             self.assertEqual([ev["disclosed"][c["id"]]["content"] for c in ev["commitments"]], changes)
@@ -135,7 +140,10 @@ class PolishTests(unittest.TestCase):
                 polish(plan["version"], [change, invalid])
             self.assertEqual(self.paper.state(), plan)
         result = polish(plan["version"], [change])
-        changed, other = result["sections"][1]["paragraphs"]
+        self.assertEqual(len(result["sections"][1]["paragraphs"]), 1)
+        self.assertEqual(result["sections"][1]["paragraphs_omitted"], 1)
+        changed, other = self.paper.state()["sections"][1]["paragraphs"]
+        self.assertEqual(result["sections"][1]["paragraphs"][0], changed)
         self.assertTrue(changed["ready"])
         self.assertEqual(changed["revision"], revision + 1)
         self.assertEqual(changed["sentences"], ["Define the term.", change["after"]])
@@ -149,7 +157,8 @@ class PolishTests(unittest.TestCase):
         stale = self.submit([dict(id=p1["id"], purpose="New role."), dict(id=p2["id"], purpose=p2["purpose"])])
         result = polish(stale["version"], [dict(change, before=change["after"], after="State consequence.")])
         self.assertFalse(result["sections"][1]["paragraphs"][0]["ready"])
-        self.assertEqual(self.paper.state(), result)
+        self.assertEqual(result["version"], self.paper.state()["version"])
+        self.assertEqual(result["sections"][1]["paragraphs"][0], self.paper.state()["sections"][1]["paragraphs"][0])
 
     def test_an_old_pending_request_is_inert_and_left_in_place(self):
         plan = self.submit(self.roles)

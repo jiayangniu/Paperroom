@@ -1279,6 +1279,8 @@
   const dialog = el("asset-browser");
   const header = el("asset-header");
   const openBtn = el("open-assets");
+  const popoutBtn = el("asset-popout");
+  const dockBtn = el("asset-dock");
   const expandBtn = el("asset-expand");
   const pdfFitBtn = el("asset-pdf-fit");
   const tabs = el("asset-tabs");
@@ -1288,11 +1290,60 @@
   const directory = el("asset-directory");
   const narrow = window.matchMedia ? window.matchMedia("(max-width:720px)") : {matches: false};
   const BOX_KEY = "paperroom-assets-box";
+  const POPOUT_KEY = "paperroom-assets-popout";
   const trSafe = text => typeof tr === "function" ? tr(text) : text;
+  const initParams = typeof URLSearchParams !== "undefined" ? new URLSearchParams(globalThis.location?.search || "") : null;
+  const standalone = initParams?.get("standalone") === "1";
   let index, build, section, group = "figures", request = 0;
   let selected = {};
-  let savedBox = null, restoreBox = null, expanded = false, opener = null;
+  let savedBox = null, restoreBox = null, expanded = false, opener = null, popoutWin = null;
   let pdfFit = "page", activePdf = null;
+
+  if (standalone && globalThis.document?.body) {
+    globalThis.document.body.classList.add("assets-standalone");
+    if (popoutBtn) popoutBtn.hidden = true;
+    if (expandBtn) expandBtn.hidden = true;
+    if (dockBtn) dockBtn.hidden = false;
+  }
+
+  function readPopoutPref() {
+    try { return globalThis.localStorage?.getItem(POPOUT_KEY) === "1"; } catch { return false; }
+  }
+  function writePopoutPref(enabled) {
+    try {
+      if (enabled) globalThis.localStorage?.setItem(POPOUT_KEY, "1");
+      else globalThis.localStorage?.removeItem(POPOUT_KEY);
+    } catch {}
+  }
+  function buildPopoutUrl(opts = {}) {
+    const q = new URLSearchParams();
+    if (globalThis.window?.paperroomProject?.room) q.set("room", globalThis.window.paperroomProject.room);
+    q.set("panel", "figures");
+    q.set("standalone", "1");
+    const targetGroup = opts.group || group;
+    if (targetGroup === "tables" || targetGroup === "figures") q.set("group", targetGroup);
+    const targetAsset = opts.asset || selected[targetGroup] || picker?.value || "";
+    if (targetAsset) q.set("asset", targetAsset);
+    if (opts.build || build) q.set("build", String(opts.build || build));
+    return (globalThis.location?.pathname || "/workspace") + "?" + q.toString();
+  }
+  function openPopout(opts = {}) {
+    if (standalone || !globalThis.window?.open) return false;
+    const roomName = (globalThis.window?.paperroomProject?.room || "local").replace(/[^a-zA-Z0-9_-]/g, "");
+    const targetName = "paperroom-assets-" + roomName;
+    const w = Math.min(1080, Math.max(760, Math.round((globalThis.screen?.availWidth || 1280) * 0.55)));
+    const h = Math.min(900, Math.max(680, Math.round((globalThis.screen?.availHeight || 900) * 0.8)));
+    const win = globalThis.window.open(buildPopoutUrl(opts), targetName, `popup=yes,width=${w},height=${h},resizable=yes,scrollbars=yes`);
+    if (!win) {
+      status("浏览器拦截了弹窗，请允许本机弹窗后重试。", true);
+      return false;
+    }
+    popoutWin = win;
+    writePopoutPref(true);
+    if (dialog.open) dialog.close();
+    try { win.focus(); } catch {}
+    return true;
+  }
 
   function readBox() {
     if (savedBox) return savedBox;
@@ -1556,10 +1607,16 @@
   }
 
   function openAssets(options = {}) {
+    if (options.inPage) writePopoutPref(false);
     if (!dialog.open) {
       opener = globalThis.document?.activeElement || null;
       setExpanded(false);
-      if (narrow.matches) {
+      if (standalone) {
+        clearBox();
+        if (dialog.show) dialog.show(); else dialog.showModal();
+        const proj = globalThis.window?.paperroomProject?.name;
+        if (globalThis.document) globalThis.document.title = trSafe("图片与表格") + (proj ? " · " + proj : "") + " | Paperroom";
+      } else if (narrow.matches) {
         clearBox();
         dialog.showModal();
       } else {
@@ -1571,14 +1628,17 @@
     }
     const sections = [...arr(data?.outline?.sections), ...arr(data?.archived)];
     section = options.build && sections.find(s => s.id === options.section);
-    group = "figures";
+    const wantedGroup = options.group || (standalone ? initParams?.get("group") : null);
+    group = wantedGroup === "tables" ? "tables" : "figures";
     selected = {};
+    const wantedAsset = options.asset || (standalone ? initParams?.get("asset") : null);
+    if (wantedAsset) selected[group] = wantedAsset;
     return load(options.build || null, true);
   }
 
   if (header?.addEventListener) {
     header.addEventListener("pointerdown", event => {
-      if (narrow.matches || event.button !== 0 || event.target.closest?.("button,a,input,select,textarea")) return;
+      if (standalone || narrow.matches || event.button !== 0 || event.target.closest?.("button,a,input,select,textarea")) return;
       const start = currentBox();
       const clamped = applyBox(start) || start;
       const startX = event.clientX, startY = event.clientY;
@@ -1658,24 +1718,38 @@
   dialog.addEventListener("keydown", event => {
     if (event.key === "Escape") {
       event.preventDefault();
-      dialog.close();
+      if (standalone) globalThis.window?.close?.();
+      else dialog.close();
     }
   });
 
   window.addEventListener?.("resize", () => {
     if (!dialog.open) return;
-    if (narrow.matches) clearBox();
+    if (standalone || narrow.matches) clearBox();
     else applyBox(currentBox());
   });
 
   narrow.addEventListener?.("change", () => {
     if (!dialog.open) return;
-    if (narrow.matches) clearBox();
+    if (standalone || narrow.matches) clearBox();
     else applyBox(readBox() || defaultBox());
   });
 
   window.openPaperroomAssets = openAssets;
+  popoutBtn?.addEventListener?.("click", () => { openPopout(); });
+  dockBtn?.addEventListener?.("click", () => {
+    writePopoutPref(false);
+    try { globalThis.window?.opener?.openPaperroomAssets?.({inPage: true, group, asset: picker?.value || "", build}); } catch {}
+    globalThis.window?.close?.();
+  });
   openBtn.addEventListener("click", () => {
+    if (popoutWin && !popoutWin.closed) {
+      try { popoutWin.focus(); } catch {}
+      return;
+    }
+    if (!standalone && !narrow.matches && readPopoutPref()) {
+      if (openPopout()) return;
+    }
     if (dialog.open && !build) {
       dialog.close();
       return;
@@ -1689,7 +1763,10 @@
   });
   picker.addEventListener("change", showPreview);
   refresh.addEventListener("click", () => load(build));
-  el("close-assets").addEventListener("click", () => dialog.close());
+  el("close-assets").addEventListener("click", () => {
+    if (standalone) globalThis.window?.close?.();
+    else dialog.close();
+  });
   dialog.addEventListener("close", () => {
     const inside = dialog.contains?.(globalThis.document?.activeElement);
     if (!dialog.open) {
